@@ -1,0 +1,8 @@
+CREATE clib-App-932bade08d184b18d8c6949ca56d5f54.a
+ADDMOD app/application.o
+ADDMOD Components/rboot/rboot/appcode/rboot-api.o
+ADDMOD Components/rboot/rboot/appcode/rboot-bigflash.o
+ADDMOD Arch/Esp8266/Components/gdbstub/appcode/gdbstub-entry.o
+ADDMOD Arch/Esp8266/Components/gdbstub/appcode/gdb_hooks.o
+SAVE
+END

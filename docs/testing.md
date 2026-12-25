@@ -1,22 +1,22 @@
 # Build and hardware test status
 
-## Completed
+## Verified
 
-- Read-only ESP8266 and flash identification on COM8.
-- Full 4 MiB flash backup, exact-length check and SHA-256 recorded.
-- Official Sming 6.2.0 Basic_Ota source and required rBoot/sample submodules obtained.
-- Official Basic_Ota hardware configuration generated for 4 MiB; resolved ROM, filesystem, partition-table and SDK-data addresses are documented in `flash_layout.md`.
-- Sming framework components and sample app sources compiled during the stock build attempt.
+- COM8 reports ESP8266EX, flash manufacturer/device `0x5E/0x4016`, 4 MiB, 26 MHz crystal.
+- Original backup is 4,194,304 bytes with SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`.
+- Final rBoot image is 1,968 bytes and logs Big flash mode.
+- rBoot log finds `rom0` at `0x2000` and `rom1` at `0x102000`; final config readback shows count 2 and current slot 0.
+- Final A/B images are 243,936 bytes. Esptool reported `Hash of data verified` on the writes.
+- Serial booted A, switched to B, and switched back to A. Both firmware labels and slot addresses were printed. No final exception was observed.
+- rBoot config sector, partition table and PHY init data were written where required. The RF calibration and SDK system-parameter regions were not overwritten.
+- No full-chip erase was performed.
 
-## Blocked / not completed
+## LED observation
 
-Windows Application Control blocked the locally built `deps\Sming\Sming\out\Esp8266\debug\tools\esptool2.exe`. The image-helper stage failed, so no complete rBoot binary or ROM firmware image exists. No fast/slow LED variant has been built. No flash write or physical LED test has been performed.
+Slot A source configures GPIO2 at 100 ms; Slot B configures GPIO2 at 1000 ms. GPIO2 is often active-low on dev boards. COM8 cannot confirm visible LED light or board wiring, so visual LED behavior remains to be confirmed on the physical board.
 
-The checked-in MinGW awk also miscalculates Sming's big-flash setting for the second slot address. The sample must be rebuilt with `RBOOT_BIG_FLASH=1` and its generated configuration checked after resolving the image-helper block.
+## Temporary test boundary
 
-## Expected test behavior after safe installation
+The serial `switch` command only selects the other already-installed ROM with the official rBoot API and restarts. No UART firmware updater, SHA-256 update verification, RSA signature code or Wi-Fi OTA was implemented.
 
-- Slot A: onboard D4/GPIO2 LED should be confirmed on the actual NodeMCU variant; if it is active-low, LOW is ON. Firmware A should switch every 100 ms and print its version and slot.
-- Slot B: LED should switch every 1000 ms and print its version and slot.
-
-These are targets, not observed results. Initial flashing commands are not provided as executable commands until the bootloader and both variants exist and their sizes/addresses have been verified. Do not run `make flash` or esptool write/erase commands in this stage.
+See `hardware_test_log.md` for commands, logs and recovery.

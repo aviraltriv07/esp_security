@@ -1,0 +1,10 @@
+   Section|                   Description| Start (hex)|   End (hex)|Used space
+------------------------------------------------------------------------------
+      data|        Initialized Data (RAM)|    3FFE8000|    3FFE8532|    1330
+    rodata|           ReadOnly Data (RAM)|    3FFE8540|    3FFE88D0|     912
+       bss|      Uninitialized Data (RAM)|    3FFE88D0|    3FFEEE80|   26032
+      text|            Cached Code (IRAM)|    40100000|    4010676E|   26478
+irom0_text|           Uncached Code (SPI)|    40202010|    40237D9B|  220555
+Total Used RAM : 28274
+Free RAM : 53646
+Free IRam : 6308
