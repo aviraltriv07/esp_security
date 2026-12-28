@@ -247,5 +247,5 @@ app/application.o: \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage/Iterator.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/appcode/rboot-api.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/rboot.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/Data/Buffer/LineBuffer.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.h
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.h

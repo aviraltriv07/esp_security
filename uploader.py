@@ -40,6 +40,12 @@ def make_frame(command: int, sequence: int, payload: bytes = b"") -> bytes:
     return REQ_MAGIC + body + struct.pack("<H", crc16(body))
 
 
+class DeviceRejectedError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 def read_response(port: serial.Serial, expected_command: int, expected_sequence: int) -> bytes:
     deadline = time.monotonic() + TIMEOUT
     buf = bytearray()
@@ -75,7 +81,9 @@ def read_response(port: serial.Serial, expected_command: int, expected_sequence:
                     raise RuntimeError("Malformed device response: missing status")
                 status = payload[0]
                 if status:
-                    raise RuntimeError(f"Device rejected command: {STATUS_NAMES.get(status, f'status {status}')}")
+                    raise DeviceRejectedError(
+                        status, f"Device rejected command: {STATUS_NAMES.get(status, f'status {status}')}"
+                    )
                 return payload[1:]
         time.sleep(0.01)
     raise TimeoutError(f"Timed out waiting for response to command {expected_command}, sequence {expected_sequence}")
@@ -91,6 +99,13 @@ def exchange(port: serial.Serial, command: int, sequence: int, payload: bytes = 
         except TimeoutError:
             if attempt == RETRIES:
                 raise
+        except DeviceRejectedError as exc:
+            # Retry transient UART CRC glitches on CMD_DATA; firmware keeps receivedSize unchanged on CRC errors.
+            if command == CMD_DATA and exc.status == 1 and attempt < RETRIES:
+                time.sleep(0.05)
+                port.reset_input_buffer()
+                continue
+            raise
     raise AssertionError("unreachable")
 
 

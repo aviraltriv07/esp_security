@@ -1,0 +1,11 @@
+#pragma once
+
+// Copy this file to wifi_config.local.h (excluded by .gitignore) and fill in your Wi-Fi credentials.
+// Do NOT commit real credentials to Git.
+
+#define LOCAL_WIFI_SSID "YOUR WIFI SSID"
+#define LOCAL_WIFI_PASSWORD "YOUR WIFI PASSWORD"
+
+// Optional overrides:
+// #define OTA_HTTP_PORT 80
+// #define OTA_HOSTNAME "esp-security-ota"

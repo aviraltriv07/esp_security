@@ -18,3 +18,11 @@ See [docs/flash_layout.md](docs/flash_layout.md) for the verified map and [docs/
 - COM7 was confirmed as the ESP8266EX with 4 MiB flash. The one-time ROM bootstrap installed Slot A at `0x2000`; readback SHA-256 matched the built image, then the rBoot config selected Slot A.
 - The custom UART updater passed both Slot A→B and Slot B→A tests, including firmware readback SHA-256 verification and reboot QUERY confirmation. The board is currently on Slot A.
 - No full-flash erase was run. The bootloader, partition table, unrelated regions and recorded backup were not targeted. LED intervals differ in the firmware, but visual LED operation was not independently observed.
+
+## Stage 3 Wi-Fi OTA update results
+
+- Extracted shared `FirmwareUpdater` core from `UartUpdater.cpp` and added `OtaHttpServer` (`GET /ota/status`, streaming `POST /ota/update`) plus stdlib-only `ota_uploader.py`. Local Wi-Fi credentials live in gitignored `firmware/common/wifi_config.local.h`.
+- Rebuilt Slot A and Slot B images (`320,352` bytes each; SHA-256 hashes recorded in [docs/stage3_wifi_ota.md](docs/stage3_wifi_ota.md)).
+- One-time UART bootstrap on `COM7` installed Slot B (with a retry fix in `uploader.py` for transient CH340 CRC glitches).
+- All 5 hardware Wi-Fi OTA tests passed on the ESP-12F (`10.195.138.76`, ~135–187 KiB/s): B→A, A→B, wrong SHA-256 rejected (`HTTP 422`), interrupted upload aborted cleanly (`ota_ready: true`), and 3 consecutive updates (`B→A→B→A`). Final state: **Slot 0 (Slot A)** active, UART fallback `QUERY` confirmed.
+- SHA-256 verifies integrity only (no RSA signature authentication yet). Physical LED blinking was not visually observed.

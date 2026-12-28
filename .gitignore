@@ -1,0 +1,15 @@
+# Local secrets (never commit Wi-Fi credentials)
+firmware/common/wifi_config.local.h
+*.local.h
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local flash backups
+backups/
+*.backup.bin
+
+# Optional editor state
+.vscode/

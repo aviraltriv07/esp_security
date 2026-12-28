@@ -1,5 +1,7 @@
 CREATE clib-App-5e9660b918e79eed7454bcd14073b587.a
 ADDMOD app/application.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareUpdater.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.o
 ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.o
 ADDMOD Components/rboot/rboot/appcode/rboot-api.o
 ADDMOD Components/rboot/rboot/appcode/rboot-bigflash.o

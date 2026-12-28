@@ -1,6 +1,7 @@
 c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.o: \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.cpp \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareUpdater.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/SmingCore.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/SmingVersion.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/System/include/gdb/gdb_hooks.h \
@@ -245,9 +246,4 @@ c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.o: \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage/Device.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage/PartitionTable.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage/Iterator.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/appcode/rboot-api.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/rboot.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Arch/Esp8266/Components/spi_flash/include/esp_spi_flash.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Arch/Esp8266/Components/esp8266/include/spi_flash.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/arch_driver/src/include/flashmem.h
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/Storage/src/include/Storage/Iterator.h
