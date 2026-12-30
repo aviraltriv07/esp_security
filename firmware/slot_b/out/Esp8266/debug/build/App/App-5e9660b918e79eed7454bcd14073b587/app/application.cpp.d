@@ -248,4 +248,6 @@ app/application.o: \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/appcode/rboot-api.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/rboot/rboot/rboot.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.h \
- c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.h
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareHealth.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/TrialFailureTest.h

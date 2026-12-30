@@ -26,3 +26,11 @@ See [docs/flash_layout.md](docs/flash_layout.md) for the verified map and [docs/
 - One-time UART bootstrap on `COM7` installed Slot B (with a retry fix in `uploader.py` for transient CH340 CRC glitches).
 - All 5 hardware Wi-Fi OTA tests passed on the ESP-12F (`10.195.138.76`, ~135–187 KiB/s): B→A, A→B, wrong SHA-256 rejected (`HTTP 422`), interrupted upload aborted cleanly (`ota_ready: true`), and 3 consecutive updates (`B→A→B→A`). Final state: **Slot 0 (Slot A)** active, UART fallback `QUERY` confirmed.
 - SHA-256 verifies integrity only (no RSA signature authentication yet). Physical LED blinking was not visually observed.
+
+## Stage 4 rollback implementation status
+
+- Added a two-sector persistent health journal shared by the application and rBoot. rBoot records pending boot attempts before entering the application; the app confirms only after initialization, Wi-Fi, and stable-run checks.
+- The updater stages `PENDING` only after image verification and blocks further updates until confirmation or rollback.
+- The rBoot boot-attempt rollback was verified on COM8. The first Slot B image reset under watchdog; after adding periodic watchdog feeds, both rebuilt app variants booted and confirmed.
+- Wi-Fi OTA updates passed both directions: Slot 1/B→Slot 0/A and Slot 0/A→Slot 1/B. Both transfers passed read-back SHA-256; final live OTA status reports Slot 1/B confirmed and ready. See [docs/firmware_rollback.md](docs/firmware_rollback.md).
+- The original 4 MiB backup remains preserved. Physical LED blinking was not visually observed; serial reports the configured 100 ms and 1000 ms intervals.

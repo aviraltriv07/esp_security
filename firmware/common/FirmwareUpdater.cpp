@@ -1,4 +1,5 @@
 #include "FirmwareUpdater.h"
+#include "FirmwareHealth.h"
 
 #include <SmingCore.h>
 #include <rboot-api.h>
@@ -170,6 +171,12 @@ Status begin(Source source, uint32_t imageSize, const uint8_t hash[32], SlotInfo
     if(source == Source::None || hash == nullptr) {
         return Status::BadRequest;
     }
+    if(!FirmwareHealth::isReady()) {
+        return Status::BadRequest;
+    }
+    if(FirmwareHealth::isPending()) {
+        return Status::Busy;
+    }
     if(updating || rebootPending) {
         return Status::Busy;
     }
@@ -318,7 +325,12 @@ Status activate(Source source, bool scheduleReboot, uint32_t rebootDelayMs)
         resetSessionLocked();
         return Status::BadRequest;
     }
+    if(!FirmwareHealth::stagePending(activeSlot, targetSlot)) {
+        resetSessionLocked();
+        return Status::FlashError;
+    }
     if(!rboot_set_current_rom(targetSlot)) {
+        FirmwareHealth::cancelPending();
         resetSessionLocked();
         return Status::FlashError;
     }

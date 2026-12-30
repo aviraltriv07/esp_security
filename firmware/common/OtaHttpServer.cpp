@@ -1,5 +1,6 @@
 #include "OtaHttpServer.h"
 #include "FirmwareUpdater.h"
+#include "FirmwareHealth.h"
 
 #include <SmingCore.h>
 #include <Network/HttpServer.h>
@@ -184,7 +185,8 @@ void handleStatus(HttpRequest& request, HttpResponse& response)
         return;
     }
     const auto snap = FirmwareUpdater::getSnapshot();
-    const bool busy = snap.updating || snap.rebootPending;
+    const auto health = FirmwareHealth::getSnapshot();
+    const bool busy = snap.updating || snap.rebootPending || health.pending || !FirmwareHealth::isReady();
 
     String json;
     json.reserve(420);
@@ -212,6 +214,18 @@ void handleStatus(HttpRequest& request, HttpResponse& response)
     json += toHexAddress(slots.targetAddress);
     json += F("\",\"target_size\":");
     json += slots.targetSize;
+    json += F(",\"firmware_state\":\"");
+    json += FirmwareHealth::stateName();
+    json += F("\",\"confirmed_slot\":");
+    json += health.confirmedSlot;
+    json += F(",\"pending_slot\":");
+    json += health.pendingSlot;
+    json += F(",\"boot_attempts\":");
+    json += health.bootAttempts;
+    json += F(",\"last_failed_slot\":");
+    json += health.lastFailedSlot;
+    json += F(",\"rollback_reason\":");
+    json += health.failureReason;
     json += F(",\"led_interval_ms\":");
     json += gLedIntervalMs;
     json += F(",\"ip\":\"");
@@ -464,6 +478,7 @@ void attemptReconnect()
 
 void onGotIP(IpAddress ip, IpAddress netmask, IpAddress gateway)
 {
+    FirmwareHealth::wifiConnected();
     reconnectTimer.stop();
     Serial << F("Wi-Fi connected! IP: ") << ip << F(", netmask: ") << netmask << F(", gateway: ") << gateway << endl;
     startHttpServerOnce();
@@ -471,6 +486,7 @@ void onGotIP(IpAddress ip, IpAddress netmask, IpAddress gateway)
 
 void onDisconnect(const String& ssid, MacAddress, WifiDisconnectReason reason)
 {
+    FirmwareHealth::wifiDisconnected();
     // Abort any in-flight HTTP OTA session cleanly on link loss; rBoot selection is untouched.
     FirmwareUpdater::abort(FirmwareUpdater::Source::Http);
     Serial << F("Wi-Fi disconnected from '") << ssid << F("' (reason ") << int(reason) << F(": ")

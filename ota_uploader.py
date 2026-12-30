@@ -16,6 +16,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+ROLLBACK_REASONS = {
+    1: "trial boot attempts exhausted",
+    2: "invalid trial image",
+    3: "application health timeout",
+    4: "trial application initialization failed",
+    5: "Wi-Fi health check timeout",
+}
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -87,6 +95,18 @@ def print_status(status: dict[str, Any], heading: str = "ESP OTA status") -> Non
         f"(updating={status.get('updating')}, reboot_pending={status.get('reboot_pending')}, "
         f"source={status.get('active_source', 'none')})"
     )
+    print(
+        f"  Health      : state={status.get('firmware_state', 'unknown')}, "
+        f"confirmed_slot={status.get('confirmed_slot', '?')}, pending_slot={status.get('pending_slot', '?')}, "
+        f"boot_attempts={status.get('boot_attempts', '?')}"
+    )
+    if status.get("last_failed_slot", 255) != 255:
+        reason = status.get("rollback_reason", "?")
+        reason_text = ROLLBACK_REASONS.get(reason, "unknown") if isinstance(reason, int) else "unknown"
+        print(
+            f"  Last failure: slot={status.get('last_failed_slot')}, "
+            f"reason={reason} ({reason_text})"
+        )
     print(f"  Free heap   : {status.get('free_heap', '?')} bytes | Integrity: {status.get('integrity', '?')} | Auth: {status.get('auth', '?')}")
 
 
@@ -162,7 +182,7 @@ def wait_for_reboot(
     previous_slot: int,
     reboot_timeout: float,
 ) -> dict[str, Any]:
-    print(f"Waiting for ESP to restart and reconnect on Wi-Fi (expecting Slot {expected_slot})...")
+    print(f"Waiting for ESP to restart and pass trial health checks (expecting Slot {expected_slot})...")
     deadline = time.monotonic() + reboot_timeout
     time.sleep(2.0)
     last_err: Exception | None = None
@@ -170,19 +190,28 @@ def wait_for_reboot(
         try:
             status = fetch_status(host, port, timeout=3.0)
             active = status.get("active_slot")
-            if active == expected_slot and not status.get("reboot_pending"):
+            if active == expected_slot and status.get("firmware_state") == "confirmed" and status.get("ota_ready"):
                 return status
-            if active == previous_slot and not status.get("reboot_pending"):
+            if (
+                active == previous_slot
+                and not status.get("reboot_pending")
+                and status.get("last_failed_slot") == expected_slot
+                and status.get("firmware_state") == "confirmed"
+            ):
+                reason = status.get("rollback_reason", "unknown")
+                reason_text = ROLLBACK_REASONS.get(reason, "unknown") if isinstance(reason, int) else "unknown"
                 raise RuntimeError(
-                    f"ESP came back online on previous Slot {active}; expected Slot {expected_slot}"
+                    f"OTA FAILED: trial firmware in Slot {expected_slot} was rejected; "
+                    f"rBoot restored confirmed Slot {previous_slot} "
+                    f"(rollback reason {reason}: {reason_text})."
                 )
         except (OSError, http.client.HTTPException, RuntimeError) as exc:
-            if isinstance(exc, RuntimeError) and "came back online on previous Slot" in str(exc):
+            if isinstance(exc, RuntimeError) and str(exc).startswith("OTA FAILED:"):
                 raise
             last_err = exc
         time.sleep(1.0)
     raise TimeoutError(
-        f"Timed out after {reboot_timeout:.0f}s waiting for Slot {expected_slot} at {host}:{port}"
+        f"Timed out after {reboot_timeout:.0f}s waiting for Slot {expected_slot} to pass trial health checks at {host}:{port}"
         + (f" (last error: {last_err})" if last_err else "")
     )
 
@@ -279,7 +308,7 @@ def main() -> int:
         print(f"Post-update reboot confirmation failed: {exc}", file=sys.stderr)
         return 1
 
-    print_status(after, heading="Post-reboot ESP OTA status (CONFIRMED)")
+    print_status(after, heading="Post-update ESP OTA status (HEALTH CONFIRMED)")
     return 0
 
 

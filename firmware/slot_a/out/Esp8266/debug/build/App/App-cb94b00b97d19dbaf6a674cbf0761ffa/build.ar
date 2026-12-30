@@ -1,0 +1,13 @@
+CREATE clib-App-cb94b00b97d19dbaf6a674cbf0761ffa.a
+ADDMOD app/application.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareHealth.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareUpdater.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/HealthFaultInjection.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.o
+ADDMOD c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/UartUpdater.o
+ADDMOD Components/rboot/rboot/appcode/rboot-api.o
+ADDMOD Components/rboot/rboot/appcode/rboot-bigflash.o
+ADDMOD Arch/Esp8266/Components/gdbstub/appcode/gdbstub-entry.o
+ADDMOD Arch/Esp8266/Components/gdbstub/appcode/gdb_hooks.o
+SAVE
+END

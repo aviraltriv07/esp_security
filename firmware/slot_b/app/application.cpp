@@ -2,6 +2,8 @@
 #include <rboot-api.h>
 #include "UartUpdater.h"
 #include "OtaHttpServer.h"
+#include "FirmwareHealth.h"
+#include "TrialFailureTest.h"
 
 static constexpr uint8_t LED_PIN = 2; // ESP-12F GPIO2; common dev-board LED wiring is active-low.
 static constexpr uint32_t BLINK_INTERVAL_MS = 1000;
@@ -18,6 +20,12 @@ static void toggleLed()
 void init()
 {
     Serial.begin(115200);
+    const bool healthReady = FirmwareHealth::begin();
+    if(TrialFailureTest::restartPendingTrial(healthReady, SLOT_LABEL)) return;
+#if defined(HEALTH_TEST_INIT_FAILURE)
+    FirmwareHealth::fail(FirmwareHealth::FailureReason::Initialization);
+    return;
+#endif
     WifiAccessPoint.enable(false);
     pinMode(LED_PIN, OUTPUT);
     digitalWrite(LED_PIN, HIGH);
@@ -33,9 +41,19 @@ void init()
     Serial << endl;
     Serial << "UART updater ready; binary protocol v1." << endl;
     Serial << "Integrity check: SHA-256 only (no RSA signature authentication yet)." << endl;
+    const auto health = FirmwareHealth::getSnapshot();
+    Serial << F("Firmware state: ") << FirmwareHealth::stateName() << F(", boot attempts ") << health.bootAttempts;
+    if(health.pending) Serial << F(", confirmed slot ") << health.confirmedSlot << F(", trial slot ") << health.pendingSlot;
+    Serial << endl;
 
     UartUpdater::begin();
+#if !defined(HEALTH_TEST_WIFI_UNAVAILABLE)
     OtaHttpServer::begin(SLOT_LABEL, BLINK_INTERVAL_MS);
+#endif
+#if !defined(HEALTH_TEST_NEVER_CONFIRM)
+    FirmwareHealth::initializationComplete();
+#endif
+    if(!healthReady) Serial << F("Firmware updates disabled: health journal could not be initialized safely.") << endl;
 
     blinkTimer.initializeMs<BLINK_INTERVAL_MS>(toggleLed).start();
 }

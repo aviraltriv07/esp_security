@@ -2,6 +2,7 @@ c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.o: \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.cpp \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/OtaHttpServer.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareUpdater.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareHealth.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/SmingCore.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/SmingVersion.h \
  c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/System/include/gdb/gdb_hooks.h \
