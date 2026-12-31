@@ -1,0 +1,33 @@
+c/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareSignature.o: \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareSignature.cpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwareSignature.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/firmware/common/FirmwarePublicKey.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/Sha2.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/HashApi/sha2.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/HashApi/api.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/System/include/sming_attr.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Arch/Esp8266/Components/esp8266/include/esp_crypto.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/HashEngine.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/HashContext.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/Blob.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/WString.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/WConstants.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/String.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/Object.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/Utility.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/config.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/FakePgmSpace.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/System/include/m_printf.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/Delegate.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/System/include/stringutil.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/ObjectBase.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/ObjectIterator.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/FlashString/src/include/FlashString/StringPrinter.hpp \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/Printable.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/SplitString.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/WVector.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/Countable.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Wiring/WiringList.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/ByteArray.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Core/Data/HexString.h \
+ c:/Users/Admin/OneDrive/Desktop/esp_security/deps/Sming/Sming/Components/crypto/include/Crypto/HmacContext.h

@@ -76,9 +76,9 @@ Two-sector logging limits erases and preserves a valid record across sector rota
 
 After the user approves a targeted Slot 1 application write, install the revised Slot B image and re-arm its pending trial with the approved journal/config sectors. Confirm health and the 1000 ms LED pattern. Once Slot B confirms, use its updater to write the revised Slot A image into the inactive slot, then verify the reverse transition and 100 ms LED pattern. Later fault tests should cover pre-init crash, watchdog hang, post-init non-confirmation, and Wi-Fi health timeout.
 
-The application sources include isolated fault hooks for those test images: `HEALTH_TEST_CRASH_PRE_INIT`, `HEALTH_TEST_HANG_PRE_INIT`, `HEALTH_TEST_INIT_FAILURE`, `HEALTH_TEST_NEVER_CONFIRM`, and `HEALTH_TEST_WIFI_UNAVAILABLE`. Build each fault as a candidate image in the inactive slot only. Use a shorter test-only `OTA_HEALTH_CONFIRM_TIMEOUT_MS` to avoid waiting two minutes for timeout cases. The first two hooks run as C++ static constructors before `init()`; rBoot attempt accounting must recover them even though `FirmwareHealth::begin()` never runs. Do not set these macros for normal firmware. No fault image has been built or run on hardware.
+The application sources include isolated fault hooks for those test images: `HEALTH_TEST_CRASH_PRE_INIT`, `HEALTH_TEST_HANG_PRE_INIT`, `HEALTH_TEST_INIT_FAILURE`, `HEALTH_TEST_NEVER_CONFIRM`, and `HEALTH_TEST_WIFI_UNAVAILABLE`. The later Stage 5 run also added progress-stall and required-service fault macros. The previous sentence saying no fault image had been run is historical and is superseded by the current signed test report linked below. Static-constructor crash/hang hooks remain untested on hardware.
 
-The original 4 MiB backup remains at `C:\Users\Admin\Documents\Codex\2026-12-24\do\outputs\esp12f_flash_backup.bin` (SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`).
+The original 4 MiB backup remains at `backups\esp12f_flash_backup.bin` (SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`).
 
 ## Latest hardware trial update
 
@@ -87,14 +87,14 @@ The original 4 MiB backup remains at `C:\Users\Admin\Documents\Codex\2026-12-24\
 - Read-back journal sequence 3 is valid `CONFIRMED` for Slot 1. A subsequent read-only UART query reported Slot 1 active and Slot 0 inactive. Serial reports the 1000 ms LED setting; the physical blink was not visually observed.
 - At the time of this initial trial update, revised Slot A was built but not installed; the later Wi-Fi OTA round-trip below supersedes that state.
 
-## Latest Wi-Fi OTA round-trip
+## Earlier Wi-Fi OTA round-trip (historical; later signed tests are below)
 
 - `ota_uploader.py` successfully uploaded revised Slot A over Wi-Fi from Slot 1 to automatically selected inactive Slot 0. Read-back SHA-256 passed; Slot 0 booted as image A and `/ota/status` later returned `ota_ready=true` after health confirmation.
 - The same uploader then transferred revised Slot B from Slot 0 to inactive Slot 1. Read-back SHA-256 passed; Slot 1 booted as image B and became health-confirmed.
 - Final `/ota/status` reports active Slot 1, confirmed Slot 1, no pending slot, zero boot attempts, `ota_ready=true`, and LED interval 1000 ms. Slot A reports 100 ms after the first transition. The physical LED was not visually observed.
 - The live network endpoint is `10.195.138.76:80`; both OTA uploads completed without ROM download mode. SHA-256 is integrity checking only, not firmware authentication.
 
-## Corrected trial-failure test
+## Earlier corrected trial-failure test
 
 - The earlier `HEALTH_TEST_NEVER_CONFIRM` test stayed alive and invoked the application timeout rollback. It did not test rBoot's boot-attempt recovery. It also exposed that `ota_uploader.py` called any newly active slot “CONFIRMED” before checking its health state.
 - The corrected test hook is `firmware/common/TrialFailureTest.cpp`, compiled only with `HEALTH_TEST_RESTART_DURING_TRIAL`. It restarts only when the health journal marks the running image as pending. rBoot persists each attempt and selects the previously confirmed slot after three failed trial boots.
@@ -103,3 +103,7 @@ The original 4 MiB backup remains at `C:\Users\Admin\Documents\Codex\2026-12-24\
 - Reverse hardware test: a normal Slot A image was installed and confirmed in Slot 0, then the same false image trial-booted in Slot 1. rBoot again reported exhausted attempts and restored Slot 0. Final status is Slot 0 active/confirmed, `last_failed_slot=1`, and `ota_ready=true`.
 - Both normal Slot A and Slot B variants rebuilt with the shared test hook disabled. `scripts/build_false_firmware.sh` saves the test binary, build config, and link map, then restores the normal Slot A build output. The standalone build notes are in `firmware/tests/rollback/README.md`.
 - The uploader failure message was observed in the Windows terminal. No serial-monitor capture was made during this latest test. SHA-256 remains an integrity check, not firmware authentication.
+
+## Current signed Stage 5 fault tests
+
+The later run tested signed restart-on-pending rollback in both slot directions, plus no-confirm timeout, simulated Wi-Fi health failure, progress timeout, required-service failure, and healthy confirmation. It restored normal Slot B and reports the separate init-failure-hook anomaly. See [security_test_report.md](security_test_report.md) for exact images, reasons, statuses, key checks, and remaining limitations.

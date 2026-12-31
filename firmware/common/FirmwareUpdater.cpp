@@ -1,5 +1,6 @@
 #include "FirmwareUpdater.h"
 #include "FirmwareHealth.h"
+#include "FirmwareSignature.h"
 
 #include <SmingCore.h>
 #include <rboot-api.h>
@@ -29,6 +30,7 @@ Storage::Partition targetPartition;
 rboot_write_status writeStatus{};
 uint32_t expectedSize = 0;
 uint32_t receivedSize = 0;
+uint32_t expectedBuildId = 0;
 uint8_t expectedHash[32]{};
 uint8_t headerProbe[16]{};
 size_t headerProbeCount = 0;
@@ -49,6 +51,7 @@ void resetSessionLocked()
     owner = Source::None;
     expectedSize = 0;
     receivedSize = 0;
+    expectedBuildId = 0;
     headerProbeCount = 0;
     headerChecked = false;
     memset(expectedHash, 0, sizeof(expectedHash));
@@ -166,9 +169,10 @@ bool querySlots(SlotInfo& info)
     return true;
 }
 
-Status begin(Source source, uint32_t imageSize, const uint8_t hash[32], SlotInfo* outInfo)
+Status begin(Source source, const uint8_t* manifestBytes, size_t manifestLength, const uint8_t* signature,
+             size_t signatureLength, SlotInfo* outInfo)
 {
-    if(source == Source::None || hash == nullptr) {
+    if(source == Source::None || manifestBytes == nullptr || signature == nullptr) {
         return Status::BadRequest;
     }
     if(!FirmwareHealth::isReady()) {
@@ -186,6 +190,11 @@ Status begin(Source source, uint32_t imageSize, const uint8_t hash[32], SlotInfo
         resetSessionLocked();
     }
 
+    FirmwareSignature::Manifest manifest{};
+    if(!FirmwareSignature::parseAndVerify(manifestBytes, manifestLength, signature, signatureLength, manifest)) {
+        return Status::AuthenticationError;
+    }
+
     Storage::Partition slot0, slot1;
     rboot_config config{};
     if(!findSlots(slot0, slot1, config)) {
@@ -200,8 +209,8 @@ Status begin(Source source, uint32_t imageSize, const uint8_t hash[32], SlotInfo
     const Storage::Partition targetPart = other == 0 ? slot0 : slot1;
 
     // Never allow writing outside the inactive partition, and account for rBoot's 4-byte padding.
-    if(imageSize < MIN_IMAGE_SIZE || imageSize > targetPart.size() ||
-       ((imageSize + 3U) & ~3U) > targetPart.size()) {
+    if(manifest.imageSize < MIN_IMAGE_SIZE || manifest.imageSize > targetPart.size() ||
+       ((manifest.imageSize + 3U) & ~3U) > targetPart.size()) {
         return Status::BadRequest;
     }
     // Explicit safety invariant: target address must never match active slot.
@@ -212,9 +221,10 @@ Status begin(Source source, uint32_t imageSize, const uint8_t hash[32], SlotInfo
     activeSlot = current;
     targetSlot = other;
     targetPartition = targetPart;
-    expectedSize = imageSize;
+    expectedSize = manifest.imageSize;
     receivedSize = 0;
-    memcpy(expectedHash, hash, sizeof(expectedHash));
+    expectedBuildId = manifest.buildId;
+    memcpy(expectedHash, manifest.sha256, sizeof(expectedHash));
     headerProbeCount = 0;
     headerChecked = false;
     memset(headerProbe, 0, sizeof(headerProbe));
@@ -325,7 +335,7 @@ Status activate(Source source, bool scheduleReboot, uint32_t rebootDelayMs)
         resetSessionLocked();
         return Status::BadRequest;
     }
-    if(!FirmwareHealth::stagePending(activeSlot, targetSlot)) {
+    if(!FirmwareHealth::stagePending(activeSlot, targetSlot, expectedBuildId)) {
         resetSessionLocked();
         return Status::FlashError;
     }
@@ -371,6 +381,7 @@ SessionSnapshot getSnapshot()
     snap.targetSize = targetPartition ? targetPartition.size() : 0;
     snap.expectedSize = expectedSize;
     snap.receivedSize = receivedSize;
+    snap.expectedBuildId = expectedBuildId;
     memcpy(snap.expectedHash, expectedHash, sizeof(expectedHash));
     return snap;
 }

@@ -10,6 +10,10 @@ import sys
 import time
 from pathlib import Path
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from firmware_manifest import parse_manifest
+
 try:
     import serial
     from serial.tools import list_ports
@@ -22,7 +26,7 @@ CMD_QUERY, CMD_BEGIN, CMD_DATA, CMD_VERIFY, CMD_ACTIVATE = range(1, 6)
 CHUNK_SIZE = 512
 TIMEOUT = 3.0
 RETRIES = 4
-STATUS_NAMES = {0: "OK", 1: "bad request or incompatible image", 2: "update already active", 3: "flash write failed", 4: "read-back or ESP image validation failed"}
+STATUS_NAMES = {0: "OK", 1: "bad request or incompatible image", 2: "update already active", 3: "flash write failed", 4: "read-back or ESP image validation failed", 5: "RSA signature authentication failed"}
 
 
 def crc16(data: bytes) -> int:
@@ -123,9 +127,11 @@ def open_port(name: str) -> serial.Serial:
 
 def query(port: serial.Serial) -> tuple[int, int, int, int]:
     reply = exchange(port, CMD_QUERY, 1)
-    if len(reply) != 10:
+    if len(reply) == 10:
+        raise RuntimeError("ESP is running the legacy unsigned UART updater (protocol v1); install the signed protocol-v2 bootstrap firmware first")
+    if len(reply) != 11 or reply[0] != 2:
         raise RuntimeError(f"Malformed slot query reply ({len(reply)} bytes)")
-    active, inactive, address, maximum = struct.unpack("<BBII", reply)
+    active, inactive, address, maximum = struct.unpack("<BBII", reply[1:])
     if active not in (0, 1) or inactive != 1 - active or maximum == 0:
         raise RuntimeError("Device returned an invalid rBoot slot layout")
     return active, inactive, address, maximum
@@ -156,6 +162,8 @@ def locate_device(requested: str | None) -> serial.Serial:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path, nargs="?", help="rBoot-compatible ESP8266 application .bin")
+    parser.add_argument("--manifest", type=Path, help="signed manifest (default: firmware.manifest)")
+    parser.add_argument("--signature", type=Path, help="RSA signature (default: firmware.sig)")
     parser.add_argument("--port", help="serial port (for example COMx); otherwise probe USB serial ports")
     parser.add_argument("--query-only", action="store_true", help="query the running updater and exit without uploading")
     args = parser.parse_args()
@@ -171,8 +179,20 @@ def main() -> int:
             raise RuntimeError(f"Firmware file does not exist: {args.firmware}")
         image = args.firmware.read_bytes()
         digest = hashlib.sha256(image).digest()
-        print(f"Firmware: {args.firmware}")
-        print(f"Size: {len(image)} bytes; SHA-256: {digest.hex()}")
+        manifest_path = args.manifest or args.firmware.with_suffix(".manifest")
+        signature_path = args.signature or args.firmware.with_suffix(".sig")
+        manifest = manifest_path.read_bytes()
+        signature = signature_path.read_bytes()
+        build_id, signed_size, signed_digest = parse_manifest(manifest)
+        if len(signature) != 256 or signed_size != len(image) or signed_digest != digest:
+            raise RuntimeError("Signed manifest size/digest does not match the firmware file")
+        public_path = Path(__file__).resolve().parent / "firmware" / "common" / "firmware_signing_public.pem"
+        public_key = serialization.load_pem_public_key(public_path.read_bytes())
+        if not isinstance(public_key, rsa.RSAPublicKey) or public_key.key_size != 2048:
+            raise RuntimeError("Project public key is not RSA-2048")
+        public_key.verify(signature, manifest, padding.PKCS1v15(), hashes.SHA256())
+        print(f"Firmware: {args.firmware} ({len(image)} bytes); SHA-256: {digest.hex()}")
+        print(f"Build ID: {build_id}; manifest: {manifest_path}; RSA-2048 signature: {signature_path}")
 
     port = locate_device(args.port)
     try:
@@ -186,7 +206,7 @@ def main() -> int:
             raise RuntimeError(f"Firmware is too large for the inactive slot ({len(image)} > {maximum} bytes)")
 
         sequence = 2
-        exchange(port, CMD_BEGIN, sequence, struct.pack("<I", len(image)) + digest)
+        exchange(port, CMD_BEGIN, sequence, manifest + signature)
         sequence += 1
         for offset in range(0, len(image), CHUNK_SIZE):
             chunk = image[offset:offset + CHUNK_SIZE]

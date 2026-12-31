@@ -26,7 +26,41 @@ export PYTHON=/e/anaconda3/python.exe
 bash scripts/build_false_firmware.sh
 ```
 
-`false_firmware.bin` is the only artifact passed to `ota_uploader.py`. The
-`.cfg` records the compiler/build flags, and the `.map` records linked sections
-and source symbols. The source remains in the common application tree so the
-test hook is reviewable and rebuildable.
+`false_firmware.bin` is the boot-attempt rollback image. Its signed package
+sidecars are `firmware/tests/rollback/false_firmware.manifest` and
+`false_firmware.sig`. The `.build.cfg` records compiler flags, and the `.map`
+records linked sections and source symbols. It can be sent to either inactive
+slot because the updater chooses the destination at runtime. Do not use this
+image as normal firmware.
+
+Other runtime health test packages can be built with
+`scripts/build_health_test_firmware.sh`:
+
+```bash
+bash scripts/build_health_test_firmware.sh never-confirm
+bash scripts/build_health_test_firmware.sh wifi-unavailable
+bash scripts/build_health_test_firmware.sh init-failure
+bash scripts/build_health_test_firmware.sh progress-stall
+bash scripts/build_health_test_firmware.sh service-failure
+```
+
+Each command creates a `.bin`, `.build.cfg`, and `.map` in this directory, then
+restores the normal Slot A build outputs. Sign each test image with a unique,
+nonzero build ID before upload, for example:
+
+```powershell
+python sign_firmware.py firmware/tests/rollback/never-confirm.bin `
+  --private-key keys/dev_firmware_signing_private.pem --build-id 539366112
+```
+
+The generated `.manifest` and `.sig` sidecars are required by the signed OTA
+uploader. `never-confirm` and `wifi-unavailable` use a 20-second test-only
+confirmation deadline. `progress-stall` uses a 10-second progress deadline.
+`service-failure` keeps Wi-Fi and OTA running but forces the required-service
+health callback to fail. `wifi-unavailable` simulates a missing Wi-Fi health
+signal by not starting the service that reports station connectivity; it is not
+a real access-point outage test.
+
+These test hooks are enabled only by build macros and are absent from normal
+builds. A passing fault test means the previous confirmed slot recovered; it
+does not mean the test image itself is usable.

@@ -15,6 +15,18 @@ static void toggleLed()
 {
     ledOn = !ledOn;
     digitalWrite(LED_PIN, ledOn ? LOW : HIGH);
+#if !defined(HEALTH_TEST_STOP_PROGRESS)
+    FirmwareHealth::reportProgress();
+#endif
+}
+
+static bool requiredServicesHealthy()
+{
+#if defined(HEALTH_TEST_REQUIRED_SERVICE_FAILURE)
+    return false;
+#else
+    return OtaHttpServer::isReady();
+#endif
 }
 
 void init()
@@ -39,19 +51,20 @@ void init()
         Serial << ", next update target slot " << ((activeSlot + 1) % config.count);
     }
     Serial << endl;
-    Serial << "UART updater ready; binary protocol v1." << endl;
-    Serial << "Integrity check: SHA-256 only (no RSA signature authentication yet)." << endl;
+    Serial << "UART updater ready; signed binary protocol v2." << endl;
+    Serial << "Firmware authentication: RSA-2048 PKCS#1 v1.5 with SHA-256." << endl;
     const auto health = FirmwareHealth::getSnapshot();
     Serial << F("Firmware state: ") << FirmwareHealth::stateName() << F(", boot attempts ") << health.bootAttempts;
     if(health.pending) Serial << F(", confirmed slot ") << health.confirmedSlot << F(", trial slot ") << health.pendingSlot;
     Serial << endl;
 
     UartUpdater::begin();
+    FirmwareHealth::registerHealthCheck(requiredServicesHealthy);
 #if !defined(HEALTH_TEST_WIFI_UNAVAILABLE)
     OtaHttpServer::begin(SLOT_LABEL, BLINK_INTERVAL_MS);
 #endif
 #if !defined(HEALTH_TEST_NEVER_CONFIRM)
-    FirmwareHealth::initializationComplete();
+    FirmwareHealth::reportHealthy();
 #endif
     if(!healthReady) Serial << F("Firmware updates disabled: health journal could not be initialized safely.") << endl;
 

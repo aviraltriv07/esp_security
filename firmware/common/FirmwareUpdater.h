@@ -17,6 +17,7 @@ enum class Status : uint8_t {
     Busy = 2,
     FlashError = 3,
     VerifyError = 4,
+    AuthenticationError = 5,
 };
 
 struct SlotInfo {
@@ -39,6 +40,7 @@ struct SessionSnapshot {
     uint32_t targetSize = 0;
     uint32_t expectedSize = 0;
     uint32_t receivedSize = 0;
+    uint32_t expectedBuildId = 0;
     uint8_t expectedHash[32]{};
 };
 
@@ -47,7 +49,8 @@ bool querySlots(SlotInfo& info);
 
 // Begins a firmware update session targeting the inactive slot discovered at runtime.
 // Returns Status::Busy if another update session or pending reboot is already active.
-Status begin(Source source, uint32_t imageSize, const uint8_t expectedHash[32], SlotInfo* outInfo = nullptr);
+Status begin(Source source, const uint8_t* manifest, size_t manifestLength, const uint8_t* signature,
+             size_t signatureLength, SlotInfo* outInfo = nullptr);
 
 // Writes a sequential chunk of firmware data to the inactive slot.
 // Validates image magic bytes before erasing flash and bounds-checks every write.

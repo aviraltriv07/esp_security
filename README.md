@@ -3,7 +3,7 @@
 ## Last recorded hardware test
 
 - The prior hardware log identifies COM8 as an ESP8266EX with a 4 MiB flash (`0x5E4016`).
-- The recorded original 4 MiB backup is at `C:\Users\Admin\Documents\Codex\2026-12-24\do\outputs\esp12f_flash_backup.bin`; its recorded SHA-256 is in [docs/hardware_test_log.md](docs/hardware_test_log.md). The Stage 2 writes did not touch it.
+- The recorded original 4 MiB backup is at `backups\esp12f_flash_backup.bin`; its recorded SHA-256 is in [docs/hardware_test_log.md](docs/hardware_test_log.md). The Stage 2 writes did not touch it.
 - Sming 6.2.0 built the rBoot loader with big-flash support. The boot log confirms rBoot found both slots and the final config readback confirms slot 0 at `0x2000`, slot 1 at `0x102000`.
 - Final Stage 1 Slot A and Slot B images were 243,936 bytes each. Serial-confirmed A-to-B and B-to-A switches passed; the last recorded rBoot readback selected Slot A (slot 0). This is historical, not a live check.
 - No full-chip erase was run. The targeted writes and recovery instructions are recorded in [docs/hardware_test_log.md](docs/hardware_test_log.md).
@@ -34,3 +34,18 @@ See [docs/flash_layout.md](docs/flash_layout.md) for the verified map and [docs/
 - The rBoot boot-attempt rollback was verified on COM8. The first Slot B image reset under watchdog; after adding periodic watchdog feeds, both rebuilt app variants booted and confirmed.
 - Wi-Fi OTA updates passed both directions: Slot 1/B→Slot 0/A and Slot 0/A→Slot 1/B. Both transfers passed read-back SHA-256; final live OTA status reports Slot 1/B confirmed and ready. See [docs/firmware_rollback.md](docs/firmware_rollback.md).
 - The original 4 MiB backup remains preserved. Physical LED blinking was not visually observed; serial reports the configured 100 ms and 1000 ms intervals.
+
+## Stage 5 signed update and health source status
+
+- Added an 81-byte canonical update manifest signed with RSA-2048 PKCS#1 v1.5/SHA-256. HTTP and framed UART protocol v2 both require the signature; neither accepts the old unsigned size/hash begin request.
+- Added a development key-generation script, firmware signing script, local public key, and host-side verification in both upload tools. Private keys are ignored under `keys/`.
+- Extended the shared rBoot/application health journal with build IDs and `FAILED`/`ROLLED_BACK`; added application progress and callback checks.
+- Slot A and Slot B compile; all 25 host tests pass. On COM7, the Slot A bootstrap image was written into inactive Slot 0 and its read-back SHA-256 matched. After the project Wi-Fi became available, Slot A booted and was confirmed.
+- A targeted new rBoot write verified but did not start the legacy app; that loader sector was restored from a complete pre-test snapshot and verified. No full-chip erase or partition-table write occurred.
+- Signed Wi-Fi OTA passed in both directions on the ESP: A→B and B→A. Each transfer passed RSA-2048 signature verification and flash read-back SHA-256, and each target passed its trial health checks.
+- Signed restart-on-trial rollback passed in both directions (three attempts, reason 1). Separate signed tests passed for no-confirm timeout (reason 3), required-service failure (reason 4), simulated Wi-Fi health failure (reason 5), and progress timeout (reason 6). A distinct init-failure hook fell back after three attempts with reason 1 instead of reason 4; it is recorded as a failed subtest.
+- Final live state is confirmed normal Slot B (0x102000, 1000 ms LED); normal Slot A remains installed at 0x002000. The test image is no longer installed. The restored Stage 4 rBoot is in use; no rBoot write occurred during these current tests.
+- The status reports `confirmed_build_id=0` despite the Slot B package manifest carrying build ID `539365924`; complete build-ID metadata persistence remains unverified with this loader. Static-constructor crash/hang hooks also remain untested.
+- Crypto is the existing bundled Mbed TLS 2.2.1. It is old and has not been upgraded; production deployment needs a reviewed compatible dependency update and retest.
+
+See [docs/security_test_report.md](docs/security_test_report.md) for the detailed hardware/simulation matrix and [docs/signed_updates_and_health.md](docs/signed_updates_and_health.md) for protocol and implementation details.

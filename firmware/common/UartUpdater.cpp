@@ -1,5 +1,6 @@
 #include "UartUpdater.h"
 #include "FirmwareUpdater.h"
+#include "FirmwareSignature.h"
 
 #include <SmingCore.h>
 #include <string.h>
@@ -24,18 +25,19 @@ constexpr uint8_t STATUS_BAD_REQUEST = 1;
 constexpr uint8_t STATUS_BUSY = 2;
 constexpr uint8_t STATUS_FLASH = 3;
 constexpr uint8_t STATUS_VERIFY = 4;
+constexpr uint8_t STATUS_AUTH = 5;
 
 uint8_t frame[MAX_FRAME];
 size_t frameSize = 0;
 bool frameStarted = false;
 
-// Transport-level retry/idempotency tracking for UART binary protocol v1.
+// Transport-level retry/idempotency tracking for UART binary protocol v2.
 uint16_t lastDataSequence = 0xFFFF;
 uint32_t lastDataOffset = 0;
 uint16_t lastDataLength = 0;
 uint16_t lastBeginSequence = 0xFFFF;
-uint32_t lastBeginSize = 0;
-uint8_t lastBeginHash[32]{};
+uint8_t lastBeginManifest[FirmwareSignature::MANIFEST_SIZE]{};
+uint8_t lastBeginSignature[FirmwareSignature::SIGNATURE_SIZE]{};
 uint16_t lastVerifySequence = 0xFFFF;
 uint8_t lastVerifyHash[32]{};
 
@@ -86,6 +88,8 @@ uint8_t mapStatus(FirmwareUpdater::Status status)
         return STATUS_FLASH;
     case FirmwareUpdater::Status::VerifyError:
         return STATUS_VERIFY;
+    case FirmwareUpdater::Status::AuthenticationError:
+        return STATUS_AUTH;
     default:
         return STATUS_BAD_REQUEST;
     }
@@ -127,11 +131,12 @@ void handleFrame()
             sendResponse(command, sequence, STATUS_BAD_REQUEST);
             return;
         }
-        uint8_t response[10];
-        response[0] = info.activeSlot;
-        response[1] = info.targetSlot;
-        put32(response + 2, info.targetAddress);
-        put32(response + 6, info.targetSize);
+        uint8_t response[11];
+        response[0] = 2; // signed-manifest protocol version
+        response[1] = info.activeSlot;
+        response[2] = info.targetSlot;
+        put32(response + 3, info.targetAddress);
+        put32(response + 7, info.targetSize);
         sendResponse(command, sequence, STATUS_OK, response, sizeof(response));
         return;
     }
@@ -139,24 +144,27 @@ void handleFrame()
     if(command == CMD_BEGIN) {
         const auto snap = FirmwareUpdater::getSnapshot();
         if(snap.updating && snap.source == FirmwareUpdater::Source::Uart && sequence == lastBeginSequence &&
-           length == 36 && read32(payload) == lastBeginSize && memcmp(payload + 4, lastBeginHash, 32) == 0) {
+           length == FirmwareSignature::MANIFEST_SIZE + FirmwareSignature::SIGNATURE_SIZE &&
+           memcmp(payload, lastBeginManifest, sizeof(lastBeginManifest)) == 0 &&
+           memcmp(payload + sizeof(lastBeginManifest), lastBeginSignature, sizeof(lastBeginSignature)) == 0) {
             sendResponse(command, sequence, STATUS_OK);
             return;
         }
-        if(length != 36) {
+        if(length != FirmwareSignature::MANIFEST_SIZE + FirmwareSignature::SIGNATURE_SIZE) {
             sendResponse(command, sequence, STATUS_BAD_REQUEST);
             return;
         }
-        const uint32_t imageSize = read32(payload);
-        const uint8_t* expectedHash = payload + 4;
-        const auto st = FirmwareUpdater::begin(FirmwareUpdater::Source::Uart, imageSize, expectedHash);
+        const auto st = FirmwareUpdater::begin(FirmwareUpdater::Source::Uart, payload,
+                                               FirmwareSignature::MANIFEST_SIZE,
+                                               payload + FirmwareSignature::MANIFEST_SIZE,
+                                               FirmwareSignature::SIGNATURE_SIZE);
         if(st != FirmwareUpdater::Status::Ok) {
             sendResponse(command, sequence, mapStatus(st));
             return;
         }
         lastBeginSequence = sequence;
-        lastBeginSize = imageSize;
-        memcpy(lastBeginHash, expectedHash, sizeof(lastBeginHash));
+        memcpy(lastBeginManifest, payload, sizeof(lastBeginManifest));
+        memcpy(lastBeginSignature, payload + sizeof(lastBeginManifest), sizeof(lastBeginSignature));
         lastDataSequence = 0xFFFF;
         sendResponse(command, sequence, STATUS_OK);
         return;

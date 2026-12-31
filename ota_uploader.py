@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Wi-Fi HTTP OTA uploader for this project's Sming/rBoot ESP8266 firmware.
-
-Note: SHA-256 checks firmware integrity only. It does NOT authenticate firmware origin.
-"""
+"""Wi-Fi HTTP OTA uploader for RSA-authenticated Sming/rBoot ESP8266 firmware."""
 
 from __future__ import annotations
 
@@ -16,12 +13,17 @@ import time
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from firmware_manifest import parse_manifest
+
 ROLLBACK_REASONS = {
     1: "trial boot attempts exhausted",
     2: "invalid trial image",
     3: "application health timeout",
     4: "trial application initialization failed",
     5: "Wi-Fi health check timeout",
+    6: "application progress timeout",
 }
 
 
@@ -29,6 +31,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ip", help="ESP8266 IP address or hostname")
     parser.add_argument("firmware", type=Path, nargs="?", help="rBoot-compatible ESP8266 .bin image")
+    parser.add_argument("--manifest", type=Path, help="signed canonical manifest (default: firmware.manifest)")
+    parser.add_argument("--signature", type=Path, help="RSA signature (default: firmware.sig)")
     parser.add_argument("--port", type=int, default=80, help="HTTP OTA port on the ESP (default: 80)")
     parser.add_argument("--status-only", action="store_true", help="query /ota/status and exit without uploading")
     parser.add_argument("--timeout", type=float, default=20.0, help="connect/write timeout in seconds (default: 20)")
@@ -36,10 +40,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--reboot-timeout", type=float, default=30.0, help="seconds to wait for ESP reboot and reconnect (default: 30)")
     parser.add_argument("--chunk-size", type=int, default=1024, help="upload chunk size in bytes (default: 1024)")
     parser.add_argument("--no-wait-reboot", action="store_true", help="do not poll after activation response")
-    parser.add_argument(
-        "--expect-sha256",
-        help="TEST ONLY: override X-Firmware-SHA256 header (e.g., for negative hash-mismatch test)",
-    )
     parser.add_argument(
         "--simulate-disconnect-after",
         type=int,
@@ -53,11 +53,6 @@ def parse_args() -> argparse.Namespace:
         parser.error("firmware must be omitted with --status-only")
     if not args.status_only and args.firmware is None:
         parser.error("firmware is required unless --status-only is used")
-    if args.expect_sha256 is not None:
-        cleaned = args.expect_sha256.strip().lower()
-        if len(cleaned) != 64 or any(c not in "0123456789abcdef" for c in cleaned):
-            parser.error("--expect-sha256 must be exactly 64 hex characters")
-        args.expect_sha256 = cleaned
     return args
 
 
@@ -98,7 +93,8 @@ def print_status(status: dict[str, Any], heading: str = "ESP OTA status") -> Non
     print(
         f"  Health      : state={status.get('firmware_state', 'unknown')}, "
         f"confirmed_slot={status.get('confirmed_slot', '?')}, pending_slot={status.get('pending_slot', '?')}, "
-        f"boot_attempts={status.get('boot_attempts', '?')}"
+        f"boot_attempts={status.get('boot_attempts', '?')}, "
+        f"confirmed_build={status.get('confirmed_build_id', '?')}, pending_build={status.get('pending_build_id', '?')}"
     )
     if status.get("last_failed_slot", 255) != 255:
         reason = status.get("rollback_reason", "?")
@@ -124,7 +120,8 @@ def upload_firmware(
     host: str,
     port: int,
     image: bytes,
-    sha256_hex: str,
+    manifest: bytes,
+    signature: bytes,
     chunk_size: int,
     write_timeout: float,
     verify_timeout: float,
@@ -135,7 +132,8 @@ def upload_firmware(
         conn.putrequest("POST", "/ota/update")
         conn.putheader("Content-Type", "application/octet-stream")
         conn.putheader("Content-Length", str(len(image)))
-        conn.putheader("X-Firmware-SHA256", sha256_hex)
+        conn.putheader("X-Firmware-Manifest", manifest.hex())
+        conn.putheader("X-Firmware-Signature", signature.hex())
         conn.putheader("Connection", "close")
         conn.endheaders()
 
@@ -196,7 +194,7 @@ def wait_for_reboot(
                 active == previous_slot
                 and not status.get("reboot_pending")
                 and status.get("last_failed_slot") == expected_slot
-                and status.get("firmware_state") == "confirmed"
+                and status.get("firmware_state") in ("confirmed", "rolled_back")
             ):
                 reason = status.get("rollback_reason", "unknown")
                 reason_text = ROLLBACK_REASONS.get(reason, "unknown") if isinstance(reason, int) else "unknown"
@@ -228,6 +226,13 @@ def main() -> int:
     print_status(before, heading="Pre-update ESP OTA status")
     if args.status_only:
         return 0
+    if before.get("protocol_version") != 2 or before.get("auth") != "rsa2048-pkcs1v15-sha256":
+        print(
+            "ESP is running the legacy unsigned OTA updater. Install the signed protocol-v2 bootstrap firmware "
+            "using an approved targeted bootstrap method before using this uploader.",
+            file=sys.stderr,
+        )
+        return 1
 
     firmware_path: Path = args.firmware
     if not firmware_path.is_file():
@@ -236,17 +241,30 @@ def main() -> int:
 
     image = firmware_path.read_bytes()
     actual_sha256 = hashlib.sha256(image).hexdigest()
-    header_sha256 = args.expect_sha256 or actual_sha256
+    manifest_path = args.manifest or firmware_path.with_suffix(".manifest")
+    signature_path = args.signature or firmware_path.with_suffix(".sig")
+    try:
+        manifest = manifest_path.read_bytes()
+        signature = signature_path.read_bytes()
+        build_id, signed_size, signed_digest = parse_manifest(manifest)
+        if len(signature) != 256 or signed_size != len(image) or signed_digest.hex() != actual_sha256:
+            raise RuntimeError("Manifest size or SHA-256 does not match the exact firmware file")
+        public_path = Path(__file__).resolve().parent / "firmware" / "common" / "firmware_signing_public.pem"
+        public_key = serialization.load_pem_public_key(public_path.read_bytes())
+        if not isinstance(public_key, rsa.RSAPublicKey) or public_key.key_size != 2048:
+            raise RuntimeError("Project public key is not RSA-2048")
+        public_key.verify(signature, manifest, padding.PKCS1v15(), hashes.SHA256())
+    except Exception as exc:
+        print(f"Signed firmware package rejected locally: {exc}", file=sys.stderr)
+        return 1
 
     print(f"Firmware file : {firmware_path}")
     print(f"Firmware size : {len(image)} bytes")
     print(f"File SHA-256  : {actual_sha256}")
-    if args.expect_sha256 and args.expect_sha256 != actual_sha256:
-        print(f"[TEST] Header SHA-256 override: {header_sha256}")
-    print("Note          : SHA-256 verifies integrity only (no RSA authentication yet).")
-
-    if not args.expect_sha256:
-        validate_local_boot2_prefix(image)
+    print(f"Build ID      : {build_id}")
+    print(f"Manifest      : {manifest_path}")
+    print(f"Signature     : {signature_path} (RSA-2048)")
+    print("Authentication: RSA-2048 PKCS#1 v1.5/SHA-256")
 
     if not before.get("ota_ready"):
         print(
@@ -265,6 +283,8 @@ def main() -> int:
         )
         return 1
 
+    validate_local_boot2_prefix(image)
+
     previous_slot = int(before["active_slot"])
     expected_slot = int(before["target_slot"])
     print(
@@ -277,7 +297,8 @@ def main() -> int:
             host=args.ip,
             port=args.port,
             image=image,
-            sha256_hex=header_sha256,
+            manifest=manifest,
+            signature=signature,
             chunk_size=args.chunk_size,
             write_timeout=args.timeout,
             verify_timeout=args.verify_timeout,
@@ -292,7 +313,7 @@ def main() -> int:
         print(f"OTA FAILED (HTTP {http_code}): {json.dumps(result, indent=2)}", file=sys.stderr)
         return 1
 
-    print(f"Verification  : PASSED (SHA-256 {result.get('sha256')})")
+    print(f"Verification  : PASSED (RSA-2048 signature + read-back SHA-256 {result.get('sha256')})")
     print(
         f"rBoot updated : Slot {result.get('previous_slot')} -> Slot {result.get('new_slot')} "
         f"(address {result.get('target_address')}, {result.get('bytes_written')} bytes)"

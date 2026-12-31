@@ -4,6 +4,7 @@
 
 namespace FirmwareHealth
 {
+using HealthCheck = bool (*)();
 enum class FailureReason : uint8_t {
     None = 0,
     BootAttempts = 1,
@@ -11,6 +12,7 @@ enum class FailureReason : uint8_t {
     HealthTimeout = 3,
     Initialization = 4,
     WifiTimeout = 5,
+    ProgressTimeout = 6,
 };
 
 struct Snapshot {
@@ -20,6 +22,8 @@ struct Snapshot {
     uint8_t bootAttempts = 0;
     uint8_t lastFailedSlot = 0xFF;
     uint8_t failureReason = 0;
+    uint32_t confirmedBuildId = 0;
+    uint32_t pendingBuildId = 0;
 };
 
 // Must run at the start of application init, before starting application services.
@@ -29,6 +33,11 @@ bool isReady();
 
 // Called only after required application services have initialized.
 void initializationComplete();
+bool registerHealthCheck(HealthCheck callback);
+void reportHealthy();
+void reportUnhealthy(FailureReason reason = FailureReason::Initialization);
+void reportProgress();
+void evaluateHealth();
 // Confirms a trial only after initialization, Wi-Fi, and stable-run checks pass.
 bool confirmFirmware();
 
@@ -37,7 +46,7 @@ void wifiConnected();
 void wifiDisconnected();
 
 // Persists a verified inactive image as a trial before rBoot is changed.
-bool stagePending(uint8_t confirmedSlot, uint8_t pendingSlot);
+bool stagePending(uint8_t confirmedSlot, uint8_t pendingSlot, uint32_t buildId);
 void cancelPending();
 void fail(FailureReason reason);
 bool isPending();

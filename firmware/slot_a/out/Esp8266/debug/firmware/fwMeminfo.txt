@@ -1,10 +1,10 @@
    Section|                   Description| Start (hex)|   End (hex)|Used space
 ------------------------------------------------------------------------------
       data|        Initialized Data (RAM)|    3FFE8000|    3FFE8638|    1592
-    rodata|           ReadOnly Data (RAM)|    3FFE8640|    3FFE8B28|    1256
-       bss|      Uninitialized Data (RAM)|    3FFE8B28|    3FFEF360|   26680
-      text|            Cached Code (IRAM)|    40100000|    4010699B|   27035
-irom0_text|           Uncached Code (SPI)|    40202010|    4024A1DF|  295375
-Total Used RAM : 29528
-Free RAM : 52392
-Free IRam : 5751
+    rodata|           ReadOnly Data (RAM)|    3FFE8640|    3FFE9638|    4088
+       bss|      Uninitialized Data (RAM)|    3FFE9638|    3FFEFFD8|   27040
+      text|            Cached Code (IRAM)|    40100000|    401069CF|   27087
+irom0_text|           Uncached Code (SPI)|    40202010|    402569AF|  346527
+Total Used RAM : 32720
+Free RAM : 49200
+Free IRam : 5699

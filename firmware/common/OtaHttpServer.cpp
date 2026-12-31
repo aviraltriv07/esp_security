@@ -1,6 +1,7 @@
 #include "OtaHttpServer.h"
 #include "FirmwareUpdater.h"
 #include "FirmwareHealth.h"
+#include "FirmwareSignature.h"
 
 #include <SmingCore.h>
 #include <Network/HttpServer.h>
@@ -47,6 +48,8 @@ struct UploadContext {
     uint32_t expectedSize = 0;
     uint32_t receivedSize = 0;
     uint32_t discardedBytes = 0;
+    uint8_t manifest[FirmwareSignature::MANIFEST_SIZE]{};
+    uint8_t signature[FirmwareSignature::SIGNATURE_SIZE]{};
     uint8_t expectedHash[32]{};
     FirmwareUpdater::SlotInfo slotInfo{};
 };
@@ -84,12 +87,12 @@ int hexNibble(char c)
     return -1;
 }
 
-bool parseSha256Hex(const String& hex, uint8_t out[32])
+bool parseHex(const String& hex, uint8_t* out, size_t outputLength)
 {
-    if(hex.length() != 64) {
+    if(hex.length() != outputLength * 2) {
         return false;
     }
-    for(size_t i = 0; i < 32; ++i) {
+    for(size_t i = 0; i < outputLength; ++i) {
         const int hi = hexNibble(hex[i * 2]);
         const int lo = hexNibble(hex[i * 2 + 1]);
         if(hi < 0 || lo < 0) {
@@ -218,8 +221,12 @@ void handleStatus(HttpRequest& request, HttpResponse& response)
     json += FirmwareHealth::stateName();
     json += F("\",\"confirmed_slot\":");
     json += health.confirmedSlot;
+    json += F(",\"confirmed_build_id\":");
+    json += health.confirmedBuildId;
     json += F(",\"pending_slot\":");
     json += health.pendingSlot;
+    json += F(",\"pending_build_id\":");
+    json += health.pendingBuildId;
     json += F(",\"boot_attempts\":");
     json += health.bootAttempts;
     json += F(",\"last_failed_slot\":");
@@ -232,7 +239,7 @@ void handleStatus(HttpRequest& request, HttpResponse& response)
     json += WifiStation.getIP().toString();
     json += F("\",\"free_heap\":");
     json += system_get_free_heap_size();
-    json += F(",\"integrity\":\"sha256\",\"auth\":\"none\",\"protocol_version\":1}");
+    json += F(",\"integrity\":\"sha256\",\"auth\":\"rsa2048-pkcs1v15-sha256\",\"protocol_version\":2}");
 
     sendJson(response, HTTP_STATUS_OK, json, true);
 }
@@ -283,11 +290,21 @@ private:
             return 0;
         }
 
-        const String shaHex = getHeaderCaseInsensitive(request, "X-Firmware-SHA256");
-        if(!parseSha256Hex(shaHex, ctx->expectedHash)) {
+        const String manifestHex = getHeaderCaseInsensitive(request, "X-Firmware-Manifest");
+        const String signatureHex = getHeaderCaseInsensitive(request, "X-Firmware-Signature");
+        if(!parseHex(manifestHex, ctx->manifest, sizeof(ctx->manifest)) ||
+           !parseHex(signatureHex, ctx->signature, sizeof(ctx->signature))) {
             ctx->rejected = true;
             ctx->errorCode = HTTP_STATUS_BAD_REQUEST;
-            ctx->errorMessage = F("invalid_sha256_header");
+            ctx->errorMessage = F("missing_or_invalid_signed_manifest");
+            return 0;
+        }
+        const uint32_t signedSize = uint32_t(ctx->manifest[45]) | (uint32_t(ctx->manifest[46]) << 8) |
+                                    (uint32_t(ctx->manifest[47]) << 16) | (uint32_t(ctx->manifest[48]) << 24);
+        if(contentLen != signedSize) {
+            ctx->rejected = true;
+            ctx->errorCode = HTTP_STATUS_BAD_REQUEST;
+            ctx->errorMessage = F("content_length_does_not_match_signed_manifest");
             return 0;
         }
 
@@ -298,22 +315,20 @@ private:
             ctx->errorMessage = F("slot_layout_invalid");
             return 0;
         }
-        if(contentLen > slots.targetSize || ((contentLen + 3U) & ~3U) > slots.targetSize) {
-            ctx->rejected = true;
-            ctx->errorCode = HTTP_STATUS_PAYLOAD_TOO_LARGE;
-            ctx->errorMessage = F("image_too_large");
-            return 0;
-        }
-
-        const auto st =
-            FirmwareUpdater::begin(FirmwareUpdater::Source::Http, contentLen, ctx->expectedHash, &ctx->slotInfo);
+        const auto st = FirmwareUpdater::begin(FirmwareUpdater::Source::Http, ctx->manifest, sizeof(ctx->manifest),
+                                               ctx->signature, sizeof(ctx->signature), &ctx->slotInfo);
         if(st != FirmwareUpdater::Status::Ok) {
             ctx->rejected = true;
             ctx->errorCode =
                 (st == FirmwareUpdater::Status::Busy) ? HTTP_STATUS_CONFLICT : HTTP_STATUS_BAD_REQUEST;
-            ctx->errorMessage = (st == FirmwareUpdater::Status::Busy) ? F("update_busy") : F("begin_failed");
+            if(st == FirmwareUpdater::Status::Busy) ctx->errorMessage = F("update_busy");
+            else if(st == FirmwareUpdater::Status::AuthenticationError) ctx->errorMessage = F("rsa_authentication_failed");
+            else ctx->errorMessage = F("begin_failed");
             return 0;
         }
+
+        const auto snap = FirmwareUpdater::getSnapshot();
+        memcpy(ctx->expectedHash, snap.expectedHash, sizeof(ctx->expectedHash));
 
         ctx->ownsSession = true;
         ctx->expectedSize = contentLen;
@@ -439,9 +454,9 @@ private:
         json += bytesWritten;
         json += F(",\"sha256\":\"");
         json += actualHex;
-        json += F("\",\"rboot_updated\":true,\"integrity_only\":true}");
+        json += F("\",\"rboot_updated\":true,\"authenticated\":true}");
 
-        Serial << F("OTA HTTP verified SHA-256 ") << actualHex << F("; switching rBoot slot ") << prevSlot << F(" -> ")
+        Serial << F("OTA HTTP RSA and SHA-256 verified ") << actualHex << F("; switching rBoot slot ") << prevSlot << F(" -> ")
                << newSlot << F(" and restarting...") << endl;
         sendJson(response, HTTP_STATUS_OK, json, true);
         return 0;
@@ -496,6 +511,15 @@ void onDisconnect(const String& ssid, MacAddress, WifiDisconnectReason reason)
 }
 #endif
 } // namespace
+
+bool isReady()
+{
+#if HAS_LOCAL_WIFI_CONFIG
+    return serverStarted;
+#else
+    return false;
+#endif
+}
 
 void begin(char slotLabel, uint32_t ledIntervalMs)
 {

@@ -18,6 +18,10 @@ import threading
 import unittest
 from pathlib import Path
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+from firmware_manifest import create_manifest, parse_manifest
+
 ROOT = Path(__file__).resolve().parent.parent
 SLOT_A_BIN = ROOT / "firmware" / "slot_a" / "out" / "Esp8266" / "debug" / "firmware" / "rom0.bin"
 SLOT_B_BIN = ROOT / "firmware" / "slot_b" / "out" / "Esp8266" / "debug" / "firmware" / "rom1.bin"
@@ -25,6 +29,7 @@ OTA_UPLOADER = ROOT / "ota_uploader.py"
 UART_UPLOADER = ROOT / "uploader.py"
 SLOT_CAPACITY = 0xF8000  # 992 KiB from hwconfig.mk
 SLOT_ADDR = {0: 0x002000, 1: 0x102000}
+DEV_PRIVATE_KEY = ROOT / "keys" / "dev_firmware_signing_private.pem"
 
 
 def validate_boot2_image(image: bytes) -> dict[str, int]:
@@ -89,6 +94,7 @@ class MockEspState:
                 "updating": self.updating,
                 "verified": False,
                 "reboot_pending": self.reboot_pending,
+                "firmware_state": "pending" if self.reboot_pending else "confirmed",
                 "active_source": self.active_source,
                 "active_slot": self.active_slot,
                 "running_label": self.running_label(),
@@ -101,8 +107,8 @@ class MockEspState:
                 "ip": "127.0.0.1",
                 "free_heap": 45000,
                 "integrity": "sha256",
-                "auth": "none",
-                "protocol_version": 1,
+                "auth": "rsa2048-pkcs1v15-sha256",
+                "protocol_version": 2,
             }
 
 
@@ -144,9 +150,18 @@ def make_handler(state: MockEspState):
                     self._send_json(400, {"ok": False, "error": "invalid_content_length", "rboot_updated": False})
                     return
                 content_len = int(cl_str)
-                expected_hex = self.headers.get("X-Firmware-SHA256", "").strip().lower()
-                if len(expected_hex) != 64 or any(c not in "0123456789abcdef" for c in expected_hex):
-                    self._send_json(400, {"ok": False, "error": "invalid_sha256_header", "rboot_updated": False})
+                try:
+                    manifest = bytes.fromhex(self.headers.get("X-Firmware-Manifest", ""))
+                    signature = bytes.fromhex(self.headers.get("X-Firmware-Signature", ""))
+                    _, signed_size, signed_digest = parse_manifest(manifest)
+                    if signed_size != content_len or len(signature) != 256:
+                        raise ValueError("size or signature length mismatch")
+                    pubpath = ROOT / "firmware" / "common" / "firmware_signing_public.pem"
+                    public_key = serialization.load_pem_public_key(pubpath.read_bytes())
+                    public_key.verify(signature, manifest, padding.PKCS1v15(), hashes.SHA256())
+                    expected_hex = signed_digest.hex()
+                except Exception:
+                    self._send_json(400, {"ok": False, "error": "authentication_failed", "rboot_updated": False})
                     return
                 if content_len > state.target_size:
                     self._send_json(413, {"ok": False, "error": "image_too_large", "rboot_updated": False})
@@ -226,7 +241,7 @@ def make_handler(state: MockEspState):
                     "bytes_written": len(received),
                     "sha256": actual_hex,
                     "rboot_updated": True,
-                    "integrity_only": True,
+                    "authenticated": True,
                 },
             )
 
@@ -246,6 +261,14 @@ class OtaHostTests(unittest.TestCase):
         self.server.server_close()
 
     def run_uploader(self, *args: str) -> subprocess.CompletedProcess[str]:
+        if args and args[0].lower().endswith(".bin"):
+            image_path = Path(args[0])
+            image = image_path.read_bytes()
+            private = serialization.load_pem_private_key(DEV_PRIVATE_KEY.read_bytes(), password=None)
+            manifest = create_manifest(image, 0x20261224)
+            signature = private.sign(manifest, padding.PKCS1v15(), hashes.SHA256())
+            image_path.with_suffix(".manifest").write_bytes(manifest)
+            image_path.with_suffix(".sig").write_bytes(signature)
         return subprocess.run(
             [sys.executable, str(OTA_UPLOADER), "127.0.0.1", "--port", str(self.port), *args],
             capture_output=True,
@@ -280,13 +303,23 @@ class OtaHostTests(unittest.TestCase):
         self.assertEqual(self.state.rboot_changes, [(1, 0)])
 
     def test_3_incorrect_hash_rejected(self) -> None:
-        wrong_hash = "0" * 64
-        res = self.run_uploader(str(SLOT_B_BIN), "--expect-sha256", wrong_hash)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bad_image = Path(temp_dir) / "tampered.bin"
+            original = SLOT_B_BIN.read_bytes()
+            bad_image.write_bytes(original)
+            private = serialization.load_pem_private_key(DEV_PRIVATE_KEY.read_bytes(), password=None)
+            manifest = create_manifest(original, 0x20261224)
+            bad_image.with_suffix(".manifest").write_bytes(manifest)
+            bad_image.with_suffix(".sig").write_bytes(private.sign(manifest, padding.PKCS1v15(), hashes.SHA256()))
+            bad_image.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            res = subprocess.run(
+                [sys.executable, str(OTA_UPLOADER), "127.0.0.1", "--port", str(self.port), str(bad_image)],
+                capture_output=True, text=True, timeout=30,
+            )
         self.assertNotEqual(res.returncode, 0)
         self.assertEqual(self.state.active_slot, 0)
         self.assertEqual(self.state.rboot_changes, [])
-        self.assertIn("verification_failed", res.stderr)
-        self.assertIn('"rboot_updated": false', res.stderr)
+        self.assertIn("Signed firmware package rejected locally", res.stderr)
 
     def test_4_interrupted_upload_keeps_active_slot(self) -> None:
         res = self.run_uploader(str(SLOT_B_BIN), "--simulate-disconnect-after", "4096")

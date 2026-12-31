@@ -29,8 +29,17 @@ constexpr uint32_t JOURNAL_SECTOR_SIZE = FW_HEALTH_JOURNAL_SECTOR_SIZE;
 constexpr uint8_t SLOT_NONE = FW_HEALTH_SLOT_NONE;
 constexpr uint8_t STATE_CONFIRMED = FW_HEALTH_STATE_CONFIRMED;
 constexpr uint8_t STATE_PENDING = FW_HEALTH_STATE_PENDING;
+constexpr uint8_t STATE_FAILED = FW_HEALTH_STATE_FAILED;
+constexpr uint8_t STATE_ROLLED_BACK = FW_HEALTH_STATE_ROLLED_BACK;
 constexpr uint32_t CONFIRM_TIMEOUT_MS = OTA_HEALTH_CONFIRM_TIMEOUT_MS;
 constexpr uint32_t STABILITY_MS = OTA_HEALTH_STABILITY_MS;
+#ifndef OTA_HEALTH_PROGRESS_TIMEOUT_MS
+#define OTA_HEALTH_PROGRESS_TIMEOUT_MS 30000UL
+#endif
+#ifndef OTA_HEALTH_REQUIRE_WIFI
+#define OTA_HEALTH_REQUIRE_WIFI 1
+#endif
+constexpr uint32_t PROGRESS_TIMEOUT_MS = OTA_HEALTH_PROGRESS_TIMEOUT_MS;
 using JournalRecord = fw_health_record_t;
 
 struct JournalLocation {
@@ -47,6 +56,12 @@ bool stationConnected = false;
 SimpleTimer watchdogFeedTimer;
 SimpleTimer confirmTimeout;
 SimpleTimer stableTimer;
+SimpleTimer evaluateTimer;
+HealthCheck healthChecks[4]{};
+uint8_t healthCheckCount = 0;
+uint32_t lastProgressMs = 0;
+bool progressReported = false;
+bool stableTimerArmed = false;
 
 bool recordValid(const JournalRecord& record)
 {
@@ -217,27 +232,39 @@ void rollback(uint8_t reason)
 {
     confirmTimeout.stop();
     stableTimer.stop();
+    stableTimerArmed = false;
     const uint8_t failedSlot = currentRecord.state == STATE_PENDING ? currentRecord.pendingSlot : SLOT_NONE;
     const uint8_t confirmedSlot = currentRecord.confirmedSlot;
     Serial << F("OTA FAILED: trial firmware in slot ") << failedSlot
            << F(" did not pass health checks (reason ") << reason << F("). Restoring confirmed slot ")
            << confirmedSlot << F(" and restarting.") << endl;
     Serial.flush();
+    JournalRecord failed = currentRecord;
+    failed.state = STATE_FAILED;
+    failed.lastFailedSlot = failedSlot;
+    failed.lastFailureReason = reason;
+    if(writeRecord(failed)) currentRecord = failed;
     JournalRecord recovered = currentRecord;
-    recovered.state = STATE_CONFIRMED;
+    recovered.state = STATE_ROLLED_BACK;
     recovered.pendingSlot = SLOT_NONE;
+    recovered.bootAttempts = 0;
+    fw_health_set_build_ids(&recovered, fw_health_confirmed_build(&recovered), 0);
     recovered.lastFailedSlot = failedSlot;
     recovered.lastFailureReason = reason;
-    if(writeRecord(recovered)) {
-        currentRecord = recovered;
-    }
+    if(writeRecord(recovered)) currentRecord = recovered;
     setRbootSlot(currentRecord.confirmedSlot);
     restartAfterRecovery();
 }
 
 void confirmationExpired()
 {
-    rollback(FW_HEALTH_REASON_APP_TIMEOUT);
+    rollback((OTA_HEALTH_REQUIRE_WIFI && !stationConnected) ? FW_HEALTH_REASON_WIFI_TIMEOUT
+                                                            : FW_HEALTH_REASON_APP_TIMEOUT);
+}
+
+void evaluationTick()
+{
+    evaluateHealth();
 }
 
 void reconcilePendingSelection()
@@ -250,6 +277,7 @@ void reconcilePendingSelection()
         cancelled.pendingSlot = SLOT_NONE;
         cancelled.lastFailedSlot = SLOT_NONE;
         cancelled.lastFailureReason = FW_HEALTH_REASON_NONE;
+        fw_health_set_build_ids(&cancelled, fw_health_confirmed_build(&currentRecord), 0);
         if(writeRecord(cancelled)) currentRecord = cancelled;
         return;
     }
@@ -264,14 +292,19 @@ void reconcilePendingSelection()
 
 bool confirmFirmwareInternal()
 {
-    if(!initialized || !initComplete || !stationConnected || currentRecord.state != STATE_PENDING) {
+    if(!initialized || !initComplete || (OTA_HEALTH_REQUIRE_WIFI && !stationConnected) ||
+       currentRecord.state != STATE_PENDING || !progressReported) {
         return false;
+    }
+    for(uint8_t i = 0; i < healthCheckCount; ++i) {
+        if(healthChecks[i] == nullptr || !healthChecks[i]()) return false;
     }
     JournalRecord confirmed = currentRecord;
     confirmed.state = STATE_CONFIRMED;
     confirmed.confirmedSlot = currentRecord.pendingSlot;
     confirmed.pendingSlot = SLOT_NONE;
     confirmed.bootAttempts = 0;
+    fw_health_set_build_ids(&confirmed, fw_health_pending_build(&currentRecord), 0);
     confirmed.lastFailedSlot = SLOT_NONE;
     confirmed.lastFailureReason = FW_HEALTH_REASON_NONE;
     if(!writeRecord(confirmed)) {
@@ -281,6 +314,7 @@ bool confirmFirmwareInternal()
     currentRecord = confirmed;
     confirmTimeout.stop();
     stableTimer.stop();
+    stableTimerArmed = false;
     Serial << F("Firmware health checks passed; slot ") << currentRecord.confirmedSlot << F(" is CONFIRMED.") << endl;
     return true;
 }
@@ -292,10 +326,15 @@ void confirmStableTrial()
 
 void updateStableTimer()
 {
-    if(initialized && initComplete && stationConnected && currentRecord.state == STATE_PENDING) {
-        stableTimer.initializeMs(STABILITY_MS, confirmStableTrial).startOnce();
+    if(initialized && initComplete && (!OTA_HEALTH_REQUIRE_WIFI || stationConnected) &&
+       progressReported && currentRecord.state == STATE_PENDING) {
+        if(!stableTimerArmed) {
+            stableTimer.initializeMs(STABILITY_MS, confirmStableTrial).startOnce();
+            stableTimerArmed = true;
+        }
     } else {
-        stableTimer.stop();
+        if(stableTimerArmed) stableTimer.stop();
+        stableTimerArmed = false;
     }
 }
 } // namespace
@@ -350,6 +389,9 @@ bool begin()
         reconcilePendingSelection();
         if(currentRecord.state == STATE_PENDING) {
             initialized = true;
+            lastProgressMs = millis();
+            progressReported = false;
+            evaluateTimer.initializeMs(1000, evaluationTick).start();
             return true;
         }
         return false;
@@ -370,6 +412,48 @@ void initializationComplete()
 {
     initComplete = true;
     updateStableTimer();
+}
+
+bool registerHealthCheck(HealthCheck callback)
+{
+    if(callback == nullptr || healthCheckCount >= sizeof(healthChecks) / sizeof(healthChecks[0])) return false;
+    healthChecks[healthCheckCount++] = callback;
+    return true;
+}
+
+void reportHealthy()
+{
+    initializationComplete();
+    reportProgress();
+}
+
+void reportUnhealthy(FailureReason reason)
+{
+    fail(reason);
+}
+
+void reportProgress()
+{
+    lastProgressMs = millis();
+    progressReported = true;
+    updateStableTimer();
+}
+
+void evaluateHealth()
+{
+    if(currentRecord.state != STATE_PENDING || !initialized) return;
+    if(!progressReported || uint32_t(millis() - lastProgressMs) > PROGRESS_TIMEOUT_MS) {
+        rollback(FW_HEALTH_REASON_PROGRESS_TIMEOUT);
+        return;
+    }
+    if(initComplete && (!OTA_HEALTH_REQUIRE_WIFI || stationConnected)) {
+        for(uint8_t i = 0; i < healthCheckCount; ++i) {
+            if(healthChecks[i] == nullptr || !healthChecks[i]()) {
+                rollback(FW_HEALTH_REASON_INIT_FAILURE);
+                return;
+            }
+        }
+    }
 }
 
 void wifiConnected()
@@ -396,9 +480,10 @@ void fail(FailureReason reason)
     }
 }
 
-bool stagePending(uint8_t confirmedSlot, uint8_t pendingSlot)
+bool stagePending(uint8_t confirmedSlot, uint8_t pendingSlot, uint32_t buildId)
 {
-    if(!initialized || currentRecord.state != STATE_CONFIRMED || confirmedSlot > 1 || pendingSlot > 1 ||
+    if(!initialized || (currentRecord.state != STATE_CONFIRMED && currentRecord.state != STATE_ROLLED_BACK) ||
+       confirmedSlot > 1 || pendingSlot > 1 || buildId == 0 ||
        pendingSlot == confirmedSlot || rboot_get_current_rom() != confirmedSlot) {
         return false;
     }
@@ -409,6 +494,7 @@ bool stagePending(uint8_t confirmedSlot, uint8_t pendingSlot)
     pending.bootAttempts = 0;
     pending.lastFailedSlot = SLOT_NONE;
     pending.lastFailureReason = FW_HEALTH_REASON_NONE;
+    fw_health_set_build_ids(&pending, fw_health_confirmed_build(&currentRecord), buildId);
     if(!writeRecord(pending)) {
         return false;
     }
@@ -427,6 +513,7 @@ void cancelPending()
     cancelled.bootAttempts = 0;
     cancelled.lastFailedSlot = SLOT_NONE;
     cancelled.lastFailureReason = FW_HEALTH_REASON_NONE;
+    fw_health_set_build_ids(&cancelled, fw_health_confirmed_build(&currentRecord), 0);
     if(writeRecord(cancelled)) {
         currentRecord = cancelled;
     }
@@ -447,6 +534,8 @@ Snapshot getSnapshot()
         snapshot.bootAttempts = currentRecord.bootAttempts;
         snapshot.lastFailedSlot = currentRecord.lastFailedSlot;
         snapshot.failureReason = currentRecord.lastFailureReason;
+        snapshot.confirmedBuildId = fw_health_confirmed_build(&currentRecord);
+        snapshot.pendingBuildId = fw_health_pending_build(&currentRecord);
     }
     return snapshot;
 }
@@ -454,6 +543,11 @@ Snapshot getSnapshot()
 const char* stateName()
 {
     if(!recordLoaded) return "unavailable";
-    return currentRecord.state == STATE_PENDING ? "pending" : "confirmed";
+    switch(currentRecord.state) {
+    case STATE_PENDING: return "pending";
+    case STATE_FAILED: return "failed";
+    case STATE_ROLLED_BACK: return "rolled_back";
+    default: return "confirmed";
+    }
 }
 } // namespace FirmwareHealth

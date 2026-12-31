@@ -6,3 +6,7 @@ RBOOT_TWO_ROMS := 1
 COMPONENT_SRCDIRS += app ../common
 COMPONENT_INCDIRS += ../common
 COMPONENT_DEPENDS += Storage crypto
+MBEDTLS_SDK_DIR := $(SMING_HOME)/Arch/Esp8266/Components/esp8266/sdk
+COMPONENT_CXXFLAGS += -isystem $(MBEDTLS_SDK_DIR)/third_party/include
+LIBDIRS += $(MBEDTLS_SDK_DIR)/lib
+EXTRA_LIBS += mbedtls

@@ -3,7 +3,7 @@
 ## Pre-flash checks
 
 - `esptool.py v3.0`, COM8, read-only probes: chip ESP8266EX; chip ID `0x00CB5788`; flash manufacturer `0x5E`, device `0x4016`; capacity 4 MiB; crystal 26 MHz.
-- Backup: `C:\Users\Admin\Documents\Codex\2026-12-24\do\outputs\esp12f_flash_backup.bin`; length 4,194,304 bytes; SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`.
+- Backup: `backups\esp12f_flash_backup.bin`; length 4,194,304 bytes; SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`.
 - Generated `partitions.bin` contains the 4 MiB flash descriptor, app slot 0 at `0x2000` size `0xF8000`, app slot 1 at `0x102000` size `0xF8000`, SPIFFS areas, and SDK reserved areas.
 - Final bootloader: 1,968 bytes, includes big-flash support and partition scanning.
 - Final images: A 243,936 bytes at `0x2000`; B 243,936 bytes at `0x102000`. Both end within their slot, before sector padding.
@@ -83,7 +83,7 @@ $Esptool = Join-Path $env:USERPROFILE '.platformio\packages\tool-esptoolpy\espto
 & $Python $Esptool --chip esp8266 --port COM8 --baud 115200 `
   --before default_reset --after hard_reset write_flash `
   --flash_mode keep --flash_freq keep --flash_size keep `
-  0x000000 'C:\Users\Admin\Documents\Codex\2026-12-24\do\outputs\esp12f_flash_backup.bin'
+  0x000000 'backups\esp12f_flash_backup.bin'
 ```
 
 This full-chip restoration command was **not** run. It intentionally writes the complete 4 MiB backup and is only for recovery.

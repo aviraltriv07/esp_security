@@ -105,7 +105,7 @@ The script also accepts `python uploader.py <firmware.bin>` to probe serial port
 
 ## Recovery
 
-The original 4 MiB backup remains outside the build directory at `C:\Users\Admin\Documents\Codex\2026-12-24\do\outputs\esp12f_flash_backup.bin` with SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`. The full restore command is recorded in `docs/hardware_test_log.md`. It is a recovery-only ROM downloader operation and writes the full backup; the Stage 2 uploader never runs it.
+The original 4 MiB backup remains outside the build directory at `backups\esp12f_flash_backup.bin` with SHA-256 `5123434C4C358A01F1A0DB1DA295AB514AF16003E334875FE7911D91F8017244`. The full restore command is recorded in `docs/hardware_test_log.md`. It is a recovery-only ROM downloader operation and writes the full backup; the Stage 2 uploader never runs it.
 
 ## Verification limits
 

@@ -11,5 +11,8 @@ __pycache__/
 backups/
 *.backup.bin
 
+# Local firmware signing secrets
+keys/
+
 # Optional editor state
 .vscode/
